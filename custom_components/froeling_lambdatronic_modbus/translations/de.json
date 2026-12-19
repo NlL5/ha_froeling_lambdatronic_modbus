@@ -1741,6 +1741,12 @@
       },
       "hk18_temp_am_puffer_oben_ab_der_der_ueberhitzungsschutz_aktiv_wird": {
         "name": "HK18 Temperatur am Puffer oben ab der der Überhitzungsschutz aktiv wird"
+      },
+      "hk_fernsteuerung_vorlauf": {
+        "name": "HK{n} Fernsteuerung Vorlauftemperatur"
+      },
+      "boiler_fernsteuerung_zieltemperatur": {
+        "name": "Boiler {n} Fernsteuerung Zieltemperatur"
       }
     },
     "binary_sensor": {
@@ -1830,6 +1836,9 @@
       },
       "hk18_pumpe_an_aus": {
         "name": "HK18 Pumpe AN/AUS"
+      },
+      "fernsteuerung_aktiv": {
+        "name": "Fernsteuerung aktiv"
       }
     },
     "select": {
@@ -2163,6 +2172,22 @@
           "aus": "Aus",
           "ein": "Ein"
         }
+      },
+      "hk_fernsteuerung": {
+        "name": "HK{n} Fernsteuerung",
+        "state": {
+          "automatik": "Automatik",
+          "vorlauf_fest": "Vorlauf fest",
+          "aus": "Aus"
+        }
+      },
+      "boiler_fernsteuerung": {
+        "name": "Boiler {n} Fernsteuerung",
+        "state": {
+          "automatik": "Automatik",
+          "laden": "Laden",
+          "nicht_laden": "Nicht laden"
+        }
       }
     },
     "time": {
@@ -2171,6 +2196,23 @@
       },
       "start_der_2_pelletsbefuellung": {
         "name": "Start der 2. Pelletsbefüllung"
+      }
+    },
+    "button": {
+      "boiler_einmal_laden": {
+        "name": "Boiler {n} einmal laden"
+      }
+    }
+  },
+  "services": {
+    "charge_once": {
+      "name": "Boiler einmal laden",
+      "description": "Lädt den Boiler einmal bis zur Zieltemperatur und schaltet danach zurück auf Automatik. Heizkreise und andere Boiler regeln dabei normal weiter.",
+      "fields": {
+        "target_temperature": {
+          "name": "Zieltemperatur",
+          "description": "Temperatur, bis zu der geladen wird. Ohne Angabe gilt die eingestellte Fernsteuerungs-Zieltemperatur."
+        }
       }
     }
   }

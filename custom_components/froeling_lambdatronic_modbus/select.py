@@ -13,6 +13,12 @@ from modbus_connection import ModbusError
 from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
 from .entity_definitions import ENTITY_DEFINITIONS
+from .remote_entities import (
+    BoilerOverrideSelect,
+    CircuitOverrideSelect,
+    boiler_entities,
+    circuit_entities,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,6 +40,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entitie
                     if definition.get("type") == "select":
                         selects.append(FroelingSelect(coordinator, config, entity_id))
 
+    remote = entry["remote_control"]
+    selects += circuit_entities(remote, config, CircuitOverrideSelect)
+    selects += boiler_entities(remote, config, BoilerOverrideSelect)
     async_add_entities(selects)
 
 
@@ -85,7 +94,11 @@ class FroelingSelect(CoordinatorEntity[FroelingDataUpdateCoordinator], SelectEnt
                 self._entity_id,
                 register,
             )
-            await self.coordinator.unit.write_register(register - 40001, index)
+            if 48001 <= register <= 48046:
+                # Override registers expire after two minutes without a write
+                await self.coordinator.remote_control.async_set_raw(register, index)
+            else:
+                await self.coordinator.unit.write_register(register - 40001, index)
         except ModbusError as exc:
             raise HomeAssistantError(
                 f"Could not write selection for {self._entity_id}"

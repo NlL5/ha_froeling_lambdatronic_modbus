@@ -120,6 +120,37 @@ If you're looking for a way to power your Serial Ethernet converter directly fro
 - Selects:
   - Betriebsart for heating circuits (e.g., HK01/HK02), options: Aus, Automatik, Extraheizen, Absenken, Dauerabsenken, Partybetrieb.
 
+## 🎛️ Remote control (Kesselfernsteuerung)
+
+The Lambdatronic accepts setpoints for heating circuits and hot water tanks in the registers 48001–48046. Writing any of them switches **all** installed circuits and tanks to these setpoints, and the controller returns to its own regulation two minutes after the last write.
+
+The integration takes care of both: it rewrites the setpoints every 60 seconds while anything is overridden, and it sends values that mimic the normal behaviour for every circuit and tank you did not override. So you can, for example, charge the hot water tank with surplus solar power while the heating circuits keep running as usual.
+
+Entities per installed heating circuit and tank:
+
+- `select` **HK*n* Fernsteuerung**: Automatik / Vorlauf fest / Aus, plus a number for the fixed flow temperature
+- `select` **Boiler *n* Fernsteuerung**: Automatik / Laden / Nicht laden, plus a number for the target temperature
+- `button` **Boiler *n* einmal laden**: charges the tank once to the target temperature, then returns to Automatik (at the latest after 4 hours)
+- `binary_sensor` **Fernsteuerung aktiv**: on while the integration keeps the override alive; attributes show the last write and when the controller drops it
+
+For automations there is one action:
+
+```yaml
+action: froeling_lambdatronic_modbus.charge_once
+target:
+  entity_id: button.froeling_boiler_1_einmal_laden
+data:
+  target_temperature: 60
+```
+
+How circuits and tanks on Automatik are mimicked while the override runs:
+
+- Heating circuits keep what they did when the override started: heating with the controller's heating curve, setback (curve minus the setback reduction) or idle. The controller ignores the time program during an override, so a change of the time program only applies once the override ends.
+- The outside temperature heating limit, which the controller ignores during an override, is applied by the integration.
+- Hot water tanks are charged by their desired temperature and reload hysteresis, but without the charging time windows.
+
+The existing entities for the registers 48001–48046 now use the same mechanism, so their values no longer expire after two minutes. The operating mode (Betriebsart, 48047+) is a persistent setting and is not affected.
+
 ## 🧩 Visualization
 
 - Lovelace: Checkout the Fröling Card (HACS): https://github.com/GyroGearl00se/lovelace-froeling-card

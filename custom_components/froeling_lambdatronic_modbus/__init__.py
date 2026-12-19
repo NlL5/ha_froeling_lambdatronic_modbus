@@ -17,6 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 from modbus_connection import ModbusTcpParams
 
 from .coordinator import FroelingDataUpdateCoordinator
+from .remote_control import RemoteControl
 
 DOMAIN = "froeling_lambdatronic_modbus"
 _LOGGER = logging.getLogger(__name__)
@@ -86,6 +87,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
+    Platform.BUTTON,
     Platform.NUMBER,
     Platform.SELECT,
     Platform.SENSOR,
@@ -164,9 +166,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await coordinator.async_refresh()
 
+    remote = RemoteControl(hass, entry, unit, config)
+    await remote.async_setup()
+    coordinator.remote_control = remote
+
     hass.data[DOMAIN][entry.entry_id] = {
         "config": config,
         "coordinator": coordinator,
+        "remote_control": remote,
     }
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -180,6 +187,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         entry_data = hass.data[DOMAIN].pop(entry.entry_id)
+        if "remote_control" in entry_data:
+            await entry_data["remote_control"].async_shutdown()
         if "coordinator" in entry_data:
             coordinator: FroelingDataUpdateCoordinator = entry_data["coordinator"]
             await coordinator.async_shutdown()
