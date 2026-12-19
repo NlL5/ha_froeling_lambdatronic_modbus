@@ -9,8 +9,18 @@
           "host": "Hostname/IP",
           "port": "Port (Standard: 502)",
           "device_id": "Device ID (Standard: 2)",
-          "update_interval": "Update intervall (Standard: 60 Sekunden)",
+          "update_interval": "Update intervall (Standard: 60 Sekunden)"
+        }
+      },
+      "categories": {
+        "title": "Kesseltyp und Kategorien",
+        "description": "Vorausgewählt sind die Heizkreise, Boiler und Puffer, die an Ihrer Anlage erkannt wurden. Nicht vorhandene liefern keine Messwerte.",
+        "data": {
+          "boiler_type": "Kesseltyp",
           "categories": "Kategorien"
+        },
+        "data_description": {
+          "boiler_type": "Bei reinen Pelletkesseln wird „Automatisch Zünden“ nicht angeboten, weil es dort keine Wirkung hat."
         }
       },
       "entities": {
@@ -94,7 +104,8 @@
           "puffer04": "Puffer 04",
           "zirkulationspumpe": "Zirkulationspumpe",
           "zweitkessel": "Zweitkessel",
-          "solarthermie": "Solarthermie"
+          "solarthermie": "Solarthermie",
+          "boiler_type": "Kesseltyp"
         }
       }
     }
@@ -134,6 +145,13 @@
         "zirkulationspumpe": "Zirkulationspumpe",
         "zweitkessel": "Zweitkessel",
         "solarthermie": "Solarthermie"
+      }
+    },
+    "boiler_type": {
+      "options": {
+        "pellet": "Pelletkessel",
+        "scheitholz": "Scheitholzkessel",
+        "kombi": "Kombikessel (Scheitholz und Pellets)"
       }
     }
   },

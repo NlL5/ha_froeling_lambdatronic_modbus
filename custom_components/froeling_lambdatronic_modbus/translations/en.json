@@ -9,8 +9,18 @@
           "host": "Hostname/IP",
           "port": "Port (Default: 502)",
           "device_id": "Device ID (Default: 2)",
-          "update_interval": "Update interval (Default: 60 seconds)",
+          "update_interval": "Update interval (Default: 60 seconds)"
+        }
+      },
+      "categories": {
+        "title": "Boiler type and categories",
+        "description": "The heating circuits, hot water tanks and buffers detected on your system are preselected. Instances that are not installed return no readings.",
+        "data": {
+          "boiler_type": "Boiler type",
           "categories": "Categories"
+        },
+        "data_description": {
+          "boiler_type": "“Automatic ignition” is not offered for pure pellet boilers because it has no effect there."
         }
       },
       "entities": {
@@ -94,7 +104,8 @@
           "puffer04": "Buffer 04",
           "zirkulationspumpe": "Circulation Pump",
           "zweitkessel": "Second Boiler",
-          "solarthermie": "Solar"
+          "solarthermie": "Solar",
+          "boiler_type": "Boiler type"
         }
       }
     }
@@ -134,6 +145,13 @@
         "zirkulationspumpe": "Circulation Pump",
         "zweitkessel": "Second Boiler",
         "solarthermie": "Solar"
+      }
+    },
+    "boiler_type": {
+      "options": {
+        "pellet": "Pellet boiler",
+        "scheitholz": "Log wood boiler",
+        "kombi": "Combined boiler (log wood and pellets)"
       }
     }
   },
