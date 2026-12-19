@@ -32,6 +32,12 @@ _LOGGER = logging.getLogger(__name__)
 # every entity unavailable for a whole update interval.
 MAX_TOLERATED_FAILURES = 2
 
+# The Lambdatronic reports a temperature input without a connected sensor as
+# roughly 127 °C (raw 254-256 at scaling 2), e.g. an unused "Puffer mitte" or
+# "Solarreferenz" sensor. No temperature with scaling 2 reaches that value in
+# normal operation, so such readings are reported as unknown instead.
+DISCONNECTED_TEMPERATURE_RAW = 254
+
 
 class FroelingDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Class to manage fetching data from the Fröling Modbus interface."""
@@ -377,6 +383,9 @@ class FroelingDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if scaling_factor == 0:
             return None
 
+        if self._is_disconnected_temperature(raw_value, definition):
+            return None
+
         scaled_value = raw_value / scaling_factor
 
         decimal_places = definition.get("decimals", 0)
@@ -384,3 +393,15 @@ class FroelingDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return round(scaled_value)
 
         return round(scaled_value, decimal_places)
+
+    @staticmethod
+    def _is_disconnected_temperature(raw_value: int, definition: dict[str, Any]) -> bool:
+        """Return True if a temperature input reports a missing sensor."""
+        register = definition.get("register")
+        return (
+            definition.get("device_class") == "temperature"
+            and definition.get("scaling") == 2
+            and register is not None
+            and 30001 <= register < 40000
+            and raw_value >= DISCONNECTED_TEMPERATURE_RAW
+        )
