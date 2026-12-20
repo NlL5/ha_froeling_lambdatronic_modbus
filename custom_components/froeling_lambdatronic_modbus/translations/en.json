@@ -2233,5 +2233,19 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "not_installed": {
+      "message": "{instance} is not installed on the controller."
+    },
+    "charge_not_needed": {
+      "message": "Hot water tank {boiler} is already at {temperature} °C, the target of {target} °C is reached."
+    },
+    "charge_cannot_start": {
+      "message": "Hot water tank {boiler} is too warm at {temperature} °C: the controller only starts charging below {limit} °C."
+    },
+    "override_write_failed": {
+      "message": "Could not write the override: {error}"
+    }
   }
 }

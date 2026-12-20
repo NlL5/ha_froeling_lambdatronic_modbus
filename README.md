@@ -130,8 +130,8 @@ Entities per installed heating circuit and tank:
 
 - `select` **HK*n* Fernsteuerung**: Automatik / Vorlauf fest / Aus, plus a number for the fixed flow temperature
 - `select` **Boiler *n* Fernsteuerung**: Automatik / Laden / Nicht laden, plus a number for the target temperature
-- `button` **Boiler *n* einmal laden**: charges the tank once to the target temperature, then returns to Automatik (at the latest after 4 hours)
-- `binary_sensor` **Fernsteuerung aktiv**: on while the integration keeps the override alive; attributes show the last write and when the controller drops it
+- `button` **Boiler *n* einmal laden**: charges the tank once to the target temperature, then returns to Automatik (at the latest after 4 hours). It is refused with a message if the tank is already warm enough or too warm to start a charge (see below).
+- `binary_sensor` **Fernsteuerung aktiv**: on while the integration keeps the override alive; attributes show the last write, when the controller drops it and the phases of the circuits on Automatik
 
 For automations there is one action:
 
@@ -145,11 +145,13 @@ data:
 
 How circuits and tanks on Automatik are mimicked while the override runs:
 
-- Heating circuits keep what they did when the override started: heating with the controller's heating curve, setback (curve minus the setback reduction) or idle. The controller ignores the time program during an override, so a change of the time program only applies once the override ends.
+- Heating circuits keep what they did under the controller's own regulation: heating with the heating curve, setback (curve minus the setback reduction) or idle. The controller ignores the time program during an override, so the integration pauses the override for about three minutes once an hour and reads the phases again. A change of the time program therefore applies with up to one hour delay. There is no pause while no circuit is on Automatik, and none within 10 minutes after a change.
 - The outside temperature heating limit, which the controller ignores during an override, is applied by the integration.
 - Hot water tanks are charged by their desired temperature and reload hysteresis, but without the charging time windows.
 
-The existing entities for the registers 48001–48046 now use the same mechanism, so their values no longer expire after two minutes. The operating mode (Betriebsart, 48047+) is a persistent setting and is not affected.
+Limits of the controller: the override accepts tank setpoints up to 65 °C, and a charge only starts below setpoint − (desired − reload below), e.g. below 65 − (56 − 48) = 57 °C. A warmer tank cannot be charged further by the override.
+
+The existing entities for the registers 48001–48046 now use the same mechanism, so their values no longer expire after two minutes. They stay in effect until the circuit or tank is set back to Automatik with its Fernsteuerung select. The operating mode (Betriebsart, 48047+) is a persistent setting and is not affected.
 
 ## 🧩 Visualization
 

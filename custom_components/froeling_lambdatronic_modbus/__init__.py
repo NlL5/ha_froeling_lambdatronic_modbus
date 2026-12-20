@@ -167,7 +167,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_refresh()
 
     remote = RemoteControl(hass, entry, unit, config)
-    await remote.async_setup()
+    # Without any answer from the controller, detection would only take long
+    await remote.async_setup(detect=coordinator.last_update_success)
     coordinator.remote_control = remote
 
     hass.data[DOMAIN][entry.entry_id] = {

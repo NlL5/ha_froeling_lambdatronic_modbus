@@ -2233,5 +2233,19 @@
         }
       }
     }
+  },
+  "exceptions": {
+    "not_installed": {
+      "message": "{instance} ist an der Regelung nicht vorhanden."
+    },
+    "charge_not_needed": {
+      "message": "Boiler {boiler} hat schon {temperature} °C, das Ziel von {target} °C ist erreicht."
+    },
+    "charge_cannot_start": {
+      "message": "Boiler {boiler} ist mit {temperature} °C zu warm: Die Regelung startet eine Ladung erst unter {limit} °C."
+    },
+    "override_write_failed": {
+      "message": "Die Fernsteuerung konnte nicht geschrieben werden: {error}"
+    }
   }
 }
