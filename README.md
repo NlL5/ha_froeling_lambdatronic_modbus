@@ -145,7 +145,7 @@ data:
 
 How circuits and tanks on Automatik are mimicked while the override runs:
 
-- Heating circuits keep what they did under the controller's own regulation: heating with the heating curve, setback (curve minus the setback reduction) or idle. The controller ignores the time program during an override, so the integration pauses the override for about three minutes once an hour and reads the phases again. A change of the time program therefore applies with up to one hour delay. There is no pause while no circuit is on Automatik, and none within 10 minutes after a change.
+- Heating circuits keep what they did under the controller's own regulation: heating with the heating curve, setback (curve minus the setback reduction) or idle. The controller ignores the time program during an override, so the integration pauses the override once an hour for about four to five minutes and reads the phases again once the controller's setpoints are steady. A change of the time program therefore applies with up to one hour delay. There is no pause while no circuit is on Automatik, and none within 10 minutes after a change.
 - The outside temperature heating limit, which the controller ignores during an override, is applied by the integration.
 - Hot water tanks are charged by their desired temperature and reload hysteresis, but without the charging time windows.
 

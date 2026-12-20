@@ -98,6 +98,7 @@ class Controller:
         }
         self.writes = []
         self.offline = False
+        self.failing = set()
 
     async def read_input_registers(self, address, count):
         return self._read(self.input, address + 30001, count)
@@ -106,7 +107,7 @@ class Controller:
         return self._read(self.holding, address + 40001, count)
 
     def _read(self, table, first, count):
-        if self.offline:
+        if self.offline or first in self.failing:
             raise ModbusError("timeout")
         return [table.get(first + i, 0) for i in range(count)]
 
@@ -170,32 +171,85 @@ def test_boiler_charge_keeps_circuit_in_setback():
     assert len(hass.timers) == 1
 
 
+def run_until_pause(remote):
+    for _ in range(60):
+        advance(minutes=1)
+        run(remote._async_tick(Clock.now))
+    assert remote.pause_until == remote.last_write + rc.FALLBACK_DELAY
+
+
+def tick_with_setpoint(remote, controller, raw):
+    controller.input[31032] = raw
+    advance(minutes=1)
+    run(remote._async_tick(Clock.now))
+
+
 def test_hourly_pause_reads_the_time_program_again():
     remote, controller, hass = make()
     run(remote.async_setup())
     run(remote.async_set_boiler(1, rc.BOILER_OFF))
     first_write = remote.last_write
-    for _ in range(59):
-        advance(minutes=1)
-        run(remote._async_tick(Clock.now))
-    assert remote.pause_until is None
-    advance(minutes=1)
-    run(remote._async_tick(Clock.now))
-    # Due: no more writes until the controller regulates on its own again
-    assert remote.pause_until == remote.last_write + rc.FALLBACK_DELAY
+    run_until_pause(remote)
     paused_at = len(controller.writes)
     # The time program switched HK1 to heating meanwhile (curve 32.75 °C)
-    controller.input[31032] = 66
-    advance(minutes=1)
-    run(remote._async_tick(Clock.now))
+    tick_with_setpoint(remote, controller, 66)  # controller may still be overridden
+    tick_with_setpoint(remote, controller, 66)  # first reading after the fallback
     assert len(controller.writes) == paused_at
-    # Three minutes after the last write the controller regulates on its own
-    advance(minutes=1)
-    run(remote._async_tick(Clock.now))
+    tick_with_setpoint(remote, controller, 66)  # steady: read and resume
     assert remote.pause_until is None
     assert remote.phases == {1: "heizen"}
     assert len(controller.writes) > paused_at
     assert remote.last_write > first_write
+
+
+def test_phase_read_after_the_setpoint_ramp():
+    remote, controller, _ = make()
+    run(remote.async_setup())
+    run(remote.async_set_boiler(1, rc.BOILER_OFF))
+    run_until_pause(remote)
+    tick_with_setpoint(remote, controller, 42)
+    # After the fallback the controller ramps down from the heating curve.
+    # 29 °C alone would read as heating.
+    for raw in (58, 46, 42):
+        tick_with_setpoint(remote, controller, raw)
+        assert remote.pause_until is not None
+    tick_with_setpoint(remote, controller, 41)
+    assert remote.pause_until is None
+    assert remote.phases == {1: "absenken"}
+
+
+def test_pause_ends_after_at_most_eight_minutes():
+    remote, controller, _ = make()
+    run(remote.async_setup())
+    run(remote.async_set_boiler(1, rc.BOILER_OFF))
+    run_until_pause(remote)
+    last_write = remote.last_write
+    raw = 66
+    while remote.pause_until is not None:
+        raw = 40 if raw == 66 else 66
+        tick_with_setpoint(remote, controller, raw)
+    assert Clock.now - last_write == rc.MAX_PAUSE
+
+
+def test_missing_curve_keeps_the_setback_flow():
+    remote, controller, _ = make()
+    run(remote.async_setup())
+    run(remote.async_set_boiler(1, rc.BOILER_OFF))
+    controller.failing.add(41032)
+    advance(minutes=1)
+    run(remote._async_tick(Clock.now))
+    last = {register: value for _, register, value in controller.writes}
+    # Not 0, which would make the controller heat with its heating curve
+    assert last[48001] == 42
+
+
+def test_missing_curve_does_not_start_the_override():
+    remote, controller, _ = make()
+    run(remote.async_setup())
+    controller.failing.add(41032)
+    with pytest.raises(HomeAssistantError):
+        run(remote.async_set_boiler(1, rc.BOILER_OFF))
+    assert controller.writes == []
 
 
 def test_no_pause_when_no_circuit_is_on_automatic():

@@ -265,16 +265,17 @@ def setback_flow_temperature(
 
 def classify_circuit(
     readings: dict[int, int | None], circuit: int, flow_setpoint_raw: int | None
-) -> str:
+) -> str | None:
     """Tell what a circuit does from the flow setpoint the controller uses.
 
-    Called right before the override starts, as the time program cannot be
-    read over Modbus and is ignored by the controller during the override.
+    Called while the controller regulates on its own, as the time program
+    cannot be read over Modbus and is ignored during the override. Returns
+    None if the readings do not tell.
     """
     setpoint = decode_temperature(flow_setpoint_raw)
     outside = decode_temperature(readings.get(OUTSIDE_TEMPERATURE_REGISTER))
     if setpoint is None:
-        return PHASE_HEATING
+        return None
     if setpoint <= 0:
         limit = _circuit_parameter(readings, circuit, HEATING_LIMIT)
         if outside is not None and limit is not None and outside >= limit:
@@ -285,10 +286,12 @@ def classify_circuit(
     curve = heating_curve(readings, circuit, outside)
     reduction = _circuit_parameter(readings, circuit, SETBACK_REDUCTION)
     maximum = _circuit_parameter(readings, circuit, MAX_FLOW_TEMPERATURE)
-    if curve is not None and maximum:
+    if curve is None or reduction is None:
+        return None
+    if maximum:
         # In heating mode the controller caps the curve at the maximum flow
         curve = min(curve, maximum)
-    if curve is not None and reduction and setpoint < curve - reduction / 2:
+    if reduction and setpoint < curve - reduction / 2:
         return PHASE_SETBACK
     return PHASE_HEATING
 
@@ -298,8 +301,14 @@ def automatic_circuit(
     circuit: int,
     phase: str,
     previous_release: int | None,
+    previous_flow: int | None = None,
 ) -> tuple[int, int]:
-    """Return flow setpoint and release that mimic the circuit's own regulation."""
+    """Return flow setpoint and release that mimic the circuit's own regulation.
+
+    Raises MissingReadingError if the setback flow temperature cannot be
+    calculated and was not written before: 0 would make the controller heat
+    with its heating curve.
+    """
     operating_mode = readings.get(circuit_operating_mode_register(circuit))
     if operating_mode in OPERATING_MODE_OFF:
         return 0, 0
@@ -313,8 +322,14 @@ def automatic_circuit(
     setback = phase == PHASE_SETBACK
     # 0 = the controller calculates the flow setpoint from its heating curve
     flow = 0
-    if setback and (value := setback_flow_temperature(readings, circuit, outside)):
-        flow = encode_temperature(value)
+    if setback:
+        value = setback_flow_temperature(readings, circuit, outside)
+        if value is not None:
+            flow = encode_temperature(value)
+        elif previous_flow is not None:
+            flow = previous_flow
+        else:
+            raise MissingReadingError(circuit_parameter_register(circuit))
     limit = _circuit_parameter(
         readings, circuit, SETBACK_HEATING_LIMIT if setback else HEATING_LIMIT
     )
@@ -405,7 +420,11 @@ def compute_writes(
             writes[release] = 0
         else:
             writes[flow], writes[release] = automatic_circuit(
-                readings, n, phases.get(n, PHASE_HEATING), previous.get(release)
+                readings,
+                n,
+                phases.get(n, PHASE_HEATING),
+                previous.get(release),
+                previous.get(flow),
             )
 
     for n in boilers:
