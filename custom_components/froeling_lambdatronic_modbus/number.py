@@ -13,6 +13,7 @@ from modbus_connection import ModbusError
 
 from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
+from .entity_categories import entity_category
 from .entity_definitions import ENTITY_DEFINITIONS
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +57,9 @@ class FroelingNumber(CoordinatorEntity[FroelingDataUpdateCoordinator], NumberEnt
         self._attr_unique_id = f"{self._device_name}_{self._entity_id}"
         self._attr_has_entity_name = True
         self._attr_translation_key = self._entity_id
+        self._attr_entity_category = entity_category(
+            self._entity_id, self.entity_definition
+        )
 
         self._attr_native_unit_of_measurement = self.entity_definition.get("unit")
         self._attr_native_min_value = self.entity_definition.get("min", 0)
