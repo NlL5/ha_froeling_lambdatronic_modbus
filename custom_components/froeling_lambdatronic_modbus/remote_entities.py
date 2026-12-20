@@ -191,6 +191,8 @@ class OverrideActiveBinarySensor(RemoteControlEntity, BinarySensorEntity):
             "last_write": self.remote.last_write,
             "expires": self.remote.expires,
             "last_error": self.remote.last_error,
+            # Hourly pause to follow the time programs of circuits on automatic
+            "paused_until": self.remote.pause_until,
             "heating_circuits": self.remote.circuits,
             "hot_water_tanks": self.remote.boilers,
             # What circuits on automatic keep doing while the override runs

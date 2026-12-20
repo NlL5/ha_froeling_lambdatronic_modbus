@@ -39,11 +39,12 @@ BOILER_SETPOINT_MAX = 65.0
 BOILER_RECHARGE_HYSTERESIS = 1.0
 
 # Raw values of the operating mode register 48047+. The controller also
-# reports 11 (off) and 12 (permanent setback), see HK_BETRIEBSART_VALUE_ALIASES.
+# reports 6 (party), 11 (off) and 12 (permanent setback), see
+# HK_BETRIEBSART_VALUE_ALIASES.
 OPERATING_MODE_OFF = {0, 11}
 OPERATING_MODE_SETBACK = {3, 4, 12}
 # Extraheizen and Partybetrieb heat regardless of the time program
-OPERATING_MODE_HEATING = {2, 5}
+OPERATING_MODE_HEATING = {2, 5, 6}
 
 # What a heating circuit on automatic did right before the override started.
 # The controller ignores the time program during an override, so this phase
@@ -128,6 +129,15 @@ def boiler_pump_register(boiler: int) -> int:
 
 
 OUTSIDE_TEMPERATURE_REGISTER = 31001
+
+
+class MissingReadingError(Exception):
+    """A value needed for the override could not be read from the controller."""
+
+    def __init__(self, register: int) -> None:
+        """Initialize."""
+        super().__init__(f"register {register} could not be read")
+        self.register = register
 
 
 @dataclass
@@ -274,6 +284,10 @@ def classify_circuit(
         return PHASE_IDLE
     curve = heating_curve(readings, circuit, outside)
     reduction = _circuit_parameter(readings, circuit, SETBACK_REDUCTION)
+    maximum = _circuit_parameter(readings, circuit, MAX_FLOW_TEMPERATURE)
+    if curve is not None and maximum:
+        # In heating mode the controller caps the curve at the maximum flow
+        curve = min(curve, maximum)
     if curve is not None and reduction and setpoint < curve - reduction / 2:
         return PHASE_SETBACK
     return PHASE_HEATING
@@ -326,10 +340,39 @@ def boiler_charge_setpoint(
     target = min(target, BOILER_SETPOINT_MAX)
     if pump_running or top is None or top >= target - recharge_hysteresis:
         return target
-    hysteresis = 0.0
-    if desired is not None and reload_below is not None:
-        hysteresis = max(0.0, desired - reload_below)
-    return min(BOILER_SETPOINT_MAX, max(target, top + hysteresis + 1.0))
+    return min(
+        BOILER_SETPOINT_MAX,
+        max(target, top + charge_hysteresis(desired, reload_below) + 1.0),
+    )
+
+
+def charge_hysteresis(desired: float | None, reload_below: float | None) -> float:
+    """Return how far below the setpoint a tank must be to start charging."""
+    if desired is None or reload_below is None:
+        return 0.0
+    return max(0.0, desired - reload_below)
+
+
+def charge_start_limit(readings: dict[int, int | None], boiler: int) -> float:
+    """Return the tank temperature below which a charge can still be started.
+
+    The highest setpoint the override accepts is 65 °C, and the controller
+    starts charging only below setpoint - (desired - reload below).
+    """
+    return BOILER_SETPOINT_MAX - charge_hysteresis(
+        decode_temperature(readings.get(boiler_desired_register(boiler))),
+        decode_temperature(readings.get(boiler_reload_register(boiler))),
+    )
+
+
+def charge_blocked(readings: dict[int, int | None], boiler: int) -> bool:
+    """Return True if a tank is not charging and too warm to start a charge."""
+    top = decode_temperature(readings.get(boiler_top_register(boiler)))
+    return (
+        readings.get(boiler_pump_register(boiler)) == 0
+        and top is not None
+        and top >= charge_start_limit(readings, boiler)
+    )
 
 
 def compute_writes(
@@ -387,7 +430,13 @@ def compute_writes(
             # desired temperature reproduces the normal hysteresis. Only the
             # charging time windows are not applied while the override runs.
             desired = readings.get(boiler_desired_register(n))
-            writes[register] = desired if desired else previous.get(register, 0)
+            if desired:
+                writes[register] = min(desired, encode_temperature(BOILER_SETPOINT_MAX))
+            elif register in previous:
+                writes[register] = previous[register]
+            else:
+                # 0 would mean "do not charge": rather not start the override
+                raise MissingReadingError(boiler_desired_register(n))
 
     return writes
 

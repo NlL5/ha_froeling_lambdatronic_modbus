@@ -129,7 +129,8 @@ def test_charge_raises_setpoint_until_the_pump_runs():
     assert override.boiler_charge_setpoint(53, 49.5, False, 56, 48) == 58.5
     # Once the pump runs, the target is the stop temperature
     assert override.boiler_charge_setpoint(53, 49.5, True, 56, 48) == 53
-    # Never above the highest accepted setpoint
+    # Never above the highest accepted setpoint (such a charge cannot start,
+    # see test_charge_blocked_when_tank_too_warm)
     assert override.boiler_charge_setpoint(60, 58, False, 56, 48) == 65
     # Target already reached
     assert override.boiler_charge_setpoint(53, 53, False, 56, 48) == 53
@@ -196,3 +197,70 @@ def test_setback_flow_temperature_limits():
     assert override.setback_flow_temperature(cold, 1, -30) == 38
     assert override.setback_flow_temperature(readings(), 1, 30) == 10
     assert override.setback_flow_temperature({}, 1, 5) is None
+
+
+def tank(top, pump=0, desired=56.0, reload_below=48.0):
+    """Readings of hot water tank 1."""
+    return {
+        31631: int(top * 2),
+        31633: pump,
+        41632: int(desired * 2),
+        41633: int(reload_below * 2),
+    }
+
+
+def test_charge_blocked_when_tank_too_warm():
+    # Highest setpoint 65, hysteresis 56 - 48 = 8 K: charging starts below 57 °C
+    assert override.charge_start_limit(tank(58), 1) == 57
+    assert override.charge_blocked(tank(58), 1)
+    assert override.charge_blocked(tank(57), 1)
+    assert not override.charge_blocked(tank(56.5), 1)
+    # A running charge is not blocked
+    assert not override.charge_blocked(tank(58, pump=100), 1)
+    # Unknown pump state or temperature: do not claim it is blocked
+    assert not override.charge_blocked({31631: 116}, 1)
+    assert not override.charge_blocked({31633: 0}, 1)
+
+
+def test_automatic_tank_limited_to_highest_setpoint():
+    r = readings(desired=70.0)
+    writes = override.compute_writes(state(), [1], [1], r)
+    assert writes[48019] == 130
+
+
+def test_automatic_tank_without_desired_temperature():
+    r = readings()
+    del r[41632]
+    # The value written before is kept
+    writes = override.compute_writes(state(circuit_mode="aus"), [1], [1], r, {48019: 112})
+    assert writes[48019] == 112
+    # Without it, the override is not started: 0 would mean "do not charge"
+    try:
+        override.compute_writes(state(circuit_mode="aus"), [1], [1], r)
+    except override.MissingReadingError as exc:
+        assert exc.register == 41632
+    else:
+        raise AssertionError("MissingReadingError expected")
+
+
+def test_party_alias_heats():
+    # 6 is how the controller reports Partybetrieb
+    r = readings(mode=6)
+    flow, release = override.automatic_circuit(r, 1, override.PHASE_SETBACK, None)
+    assert (flow, release) == (0, 1)
+
+
+def test_classify_respects_maximum_flow_temperature():
+    # Floor heating: 28 °C at +10, 38 °C at -10, maximum 35, reduction 5 K
+    r = {
+        OUTSIDE: int(-15 * 2) & 0xFFFF,
+        41032: 56,
+        41033: 76,
+        41034: 10,
+        41035: 70,
+        41037: 36,
+    }
+    # The curve gives 40.5 °C, the controller heats with the maximum of 35 °C
+    assert override.classify_circuit(r, 1, 70) == override.PHASE_HEATING
+    # Clearly below the capped curve: setback
+    assert override.classify_circuit(r, 1, 60) == override.PHASE_SETBACK

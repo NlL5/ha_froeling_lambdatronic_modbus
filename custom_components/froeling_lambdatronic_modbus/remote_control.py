@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -28,16 +29,20 @@ from .override import (
     OUTSIDE_TEMPERATURE_REGISTER,
     BoilerOverride,
     CircuitOverride,
+    MissingReadingError,
     OverrideState,
     boiler_desired_register,
     boiler_top_register,
+    charge_blocked,
     charge_finished,
+    charge_start_limit,
     circuit_flow_actual_register,
     circuit_flow_setpoint_register,
     circuit_operating_mode_register,
     circuit_parameter_register,
     classify_circuit,
     compute_writes,
+    decode_temperature,
     is_installed,
 )
 
@@ -46,8 +51,18 @@ _LOGGER = logging.getLogger(__name__)
 # The controller drops the override after two minutes without a write.
 REFRESH_INTERVAL = timedelta(seconds=60)
 OVERRIDE_TIMEOUT = timedelta(minutes=2)
+# After this time without a write the controller surely runs its own regulation
+FALLBACK_DELAY = OVERRIDE_TIMEOUT + REFRESH_INTERVAL
+# The controller ignores the time programs during the override. To follow
+# them anyway, the override pauses this often, so the circuits on automatic
+# can be read while the controller regulates them itself.
+PHASE_REFRESH_INTERVAL = timedelta(hours=1)
+# No pause within this time after a change by the user or a failed reading
+PHASE_REFRESH_RETRY = timedelta(minutes=10)
 # A one-time charge that never reaches its target ends after this time.
 MAX_CHARGE_DURATION = timedelta(hours=4)
+# Read attempts per instance when detecting the installed ones
+DETECT_ATTEMPTS = 2
 
 STORAGE_VERSION = 1
 
@@ -61,8 +76,6 @@ class RemoteControl:
         """Initialize."""
         self.hass = hass
         self.unit = unit
-        # Instances set up in the config flow are covered even if their
-        # temperature input cannot be read when Home Assistant starts.
         entities = config.get("entities", {})
         self._configured_circuits = {
             n for n in range(1, MAX_CIRCUITS + 1) if entities.get(f"hk{n}")
@@ -76,20 +89,29 @@ class RemoteControl:
         self.last_write: datetime | None = None
         self.last_error: str | None = None
         self.charge_started: dict[int, datetime] = {}
+        # What each heating circuit did while the controller last regulated
+        # it itself, and when that was read
+        self.phases: dict[int, str] = {}
+        self.phases_captured: datetime | None = None
+        # While set, nothing is written so the controller returns to its own
+        # regulation and the phases can be read again
+        self.pause_until: datetime | None = None
+        self._refresh_after: datetime | None = None
         self._store: Store[dict] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.remote_control"
         )
         self._previous: dict[int, int] = {}
-        # What each heating circuit did when the override started
-        self.phases: dict[int, str] = {}
         self._lock = asyncio.Lock()
         self._listeners: list[Callable[[], None]] = []
         self._unsub_timer: CALLBACK_TYPE | None = None
+        self._closed = False
 
     @property
     def active(self) -> bool:
-        """Return True while any circuit or tank is overridden."""
-        return self.state.active
+        """Return True while any installed circuit or tank is overridden."""
+        return any(
+            self.state.circuits[n].mode != CIRCUIT_AUTO for n in self.circuits
+        ) or any(self.state.boilers[n].mode != BOILER_AUTO for n in self.boilers)
 
     @property
     def expires(self) -> datetime | None:
@@ -98,28 +120,49 @@ class RemoteControl:
             return None
         return self.last_write + OVERRIDE_TIMEOUT
 
-    async def async_setup(self) -> None:
-        """Detect installed instances, restore choices and resume writing."""
-        # Writing the override registers affects every installed instance, so
-        # all of them need values, not only those set up in Home Assistant.
-        detected_circuits = await self._async_detect(
-            [circuit_flow_actual_register(n) for n in range(1, MAX_CIRCUITS + 1)]
-        )
-        detected_boilers = await self._async_detect(
-            [boiler_top_register(n) for n in range(1, MAX_BOILERS + 1)]
-        )
-        self.circuits = sorted(set(detected_circuits) | self._configured_circuits)
-        self.boilers = sorted(set(detected_boilers) | self._configured_boilers)
+    async def async_setup(self, detect: bool = True) -> None:
+        """Detect installed instances, restore choices and resume writing.
+
+        Writing the override registers affects every installed instance, so
+        all of them need values, not only those set up in Home Assistant.
+        ``detect`` is False if the controller did not answer at all; then the
+        instances set up in the config flow are used.
+        """
+        if not detect:
+            # The first poll may have failed by chance: one more try
+            probe: dict[int, int | None] = {}
+            await self._async_read_block(probe, OUTSIDE_TEMPERATURE_REGISTER, 1)
+            detect = probe[OUTSIDE_TEMPERATURE_REGISTER] is not None
+        if detect:
+            self.circuits = await self._async_detect(
+                circuit_flow_actual_register, MAX_CIRCUITS, self._configured_circuits
+            )
+            self.boilers = await self._async_detect(
+                boiler_top_register, MAX_BOILERS, self._configured_boilers
+            )
+        else:
+            self.circuits = sorted(self._configured_circuits)
+            self.boilers = sorted(self._configured_boilers)
         _LOGGER.debug(
             "Override covers heating circuits %s and hot water tanks %s",
             self.circuits,
             self.boilers,
         )
         if data := await self._store.async_load():
-            self.state = OverrideState.from_dict(data)
-            # The override may still be running on the controller, so the
-            # flow setpoints cannot tell the circuits' phases any more.
+            restored = OverrideState.from_dict(data)
+            # Choices for instances that are not there any more cannot be
+            # changed in the UI, so they must not keep the override running.
+            self.state.circuits = {
+                n: c for n, c in restored.circuits.items() if n in self.circuits
+            }
+            self.state.boilers = {
+                n: b for n, b in restored.boilers.items() if n in self.boilers
+            }
             self.phases = {int(n): v for n, v in data.get("phases", {}).items()}
+            self.phases_captured = _parse_time(data.get("phases_captured"))
+            self.last_write = _parse_time(data.get("last_write"))
+            if self.phases_captured:
+                self._refresh_after = self.phases_captured + PHASE_REFRESH_INTERVAL
         for n in self.circuits:
             self.state.circuits.setdefault(n, CircuitOverride())
         for n in self.boilers:
@@ -128,24 +171,49 @@ class RemoteControl:
                 # The maximum charge duration restarts with Home Assistant
                 self.charge_started[n] = dt_util.utcnow()
         if self.active:
-            await self.async_apply()
-
-    async def _async_detect(self, registers: list[int]) -> list[int]:
-        """Return the 1-based instance numbers whose temperature input is valid."""
-        installed = []
-        for n, register in enumerate(registers, start=1):
             try:
-                result = await self.unit.read_input_registers(register - 30001, 1)
-            except ModbusError as exc:
-                _LOGGER.debug("Could not read %s: %s", register, exc)
-                continue
-            if result and is_installed(result[0]):
-                installed.append(n)
-        return installed
+                await self._async_update()
+            except Exception:
+                _LOGGER.exception("Could not resume the override")
+                self._start_timer()
+
+    async def _async_detect(
+        self, register_of: Callable[[int], int], count: int, configured: set[int]
+    ) -> list[int]:
+        """Return the instances whose temperature input shows they are installed.
+
+        Not installed instances read 0. Instances set up in the config flow
+        are also covered if their input cannot be read or has no sensor.
+        """
+        covered = []
+        for n in range(1, count + 1):
+            register = register_of(n)
+            raw = None
+            for _attempt in range(DETECT_ATTEMPTS):
+                try:
+                    result = await self.unit.read_input_registers(register - 30001, 1)
+                except ModbusError as exc:
+                    _LOGGER.debug("Could not read %s: %s", register, exc)
+                    continue
+                raw = result[0] if result else None
+                if raw is not None:
+                    break
+            if is_installed(raw) or (n in configured and raw != 0):
+                covered.append(n)
+            elif raw is None:
+                _LOGGER.warning(
+                    "Could not tell whether instance %s of register %s is installed",
+                    n,
+                    register,
+                )
+        return covered
 
     async def async_shutdown(self) -> None:
         """Stop writing; the controller returns to normal within two minutes."""
-        self._stop_timer()
+        async with self._lock:
+            self._closed = True
+            self._stop_timer()
+            await self._async_save()
 
     @callback
     def async_add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
@@ -162,16 +230,25 @@ class RemoteControl:
         for update in list(self._listeners):
             update()
 
+    def _check_installed(self, instances: list[int], number: int, kind: str) -> None:
+        if number not in instances:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="not_installed",
+                translation_placeholders={"instance": f"{kind} {number}"},
+            )
+
     async def async_set_circuit(
         self, circuit: int, mode: str | None = None, flow_temperature: float | None = None
     ) -> None:
         """Change the choice for a heating circuit and apply it."""
-        choice = self.state.circuits.setdefault(circuit, CircuitOverride())
+        self._check_installed(self.circuits, circuit, "HK")
+        choice = self.state.circuits[circuit]
         if mode is not None:
             choice.mode = mode
         if flow_temperature is not None:
             choice.flow_temperature = flow_temperature
-        await self._async_changed()
+        await self._async_update(user=True)
 
     async def async_set_boiler(
         self,
@@ -181,7 +258,15 @@ class RemoteControl:
         until_reached: bool | None = None,
     ) -> None:
         """Change the choice for a hot water tank and apply it."""
-        choice = self.state.boilers.setdefault(boiler, BoilerOverride())
+        self._check_installed(self.boilers, boiler, "Boiler")
+        choice = self.state.boilers[boiler]
+        if until_reached:
+            await self._async_check_charge(
+                boiler,
+                target_temperature
+                if target_temperature is not None
+                else choice.target_temperature,
+            )
         if mode is not None:
             choice.mode = mode
             choice.until_reached = False
@@ -190,17 +275,46 @@ class RemoteControl:
         if until_reached is not None:
             choice.until_reached = until_reached
         if choice.mode == BOILER_CHARGE and choice.until_reached:
-            self.charge_started[boiler] = dt_util.utcnow()
+            # Only a new one-time charge restarts the maximum duration
+            if until_reached or boiler not in self.charge_started:
+                self.charge_started[boiler] = dt_util.utcnow()
         else:
             self.charge_started.pop(boiler, None)
-        await self._async_changed()
+        await self._async_update(user=True)
+
+    async def _async_check_charge(self, boiler: int, target: float) -> None:
+        """Refuse a one-time charge that is not needed or cannot start."""
+        readings: dict[int, int | None] = {}
+        async with self._lock:
+            await self._async_read_block(readings, boiler_top_register(boiler), 3)
+            await self._async_read_block(readings, boiler_desired_register(boiler), 2)
+        top = decode_temperature(readings.get(boiler_top_register(boiler)))
+        if top is None:
+            return
+        placeholders = {"boiler": str(boiler), "temperature": f"{top:g}"}
+        if top >= target:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="charge_not_needed",
+                translation_placeholders={**placeholders, "target": f"{target:g}"},
+            )
+        if charge_blocked(readings, boiler):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="charge_cannot_start",
+                translation_placeholders={
+                    **placeholders,
+                    "limit": f"{charge_start_limit(readings, boiler):g}",
+                },
+            )
 
     async def async_set_raw(self, register: int, value: int) -> None:
         """Map a write to a raw override register onto the override choices.
 
         Keeps the existing number and select entities of the registers 48001+
         working: they now take part in the periodic refresh instead of
-        silently expiring after two minutes.
+        silently expiring after two minutes. They stay in effect until the
+        circuit or tank is set back to automatic.
         """
         if 48001 <= register <= 48018:
             circuit = register - 48000
@@ -216,87 +330,142 @@ class RemoteControl:
                 await self.async_set_boiler(boiler, BOILER_CHARGE, value / 2)
         elif 48029 <= register <= 48046:
             circuit = register - 48028
-            choice = self.state.circuits.get(circuit, CircuitOverride())
+            self._check_installed(self.circuits, circuit, "HK")
             if value == 0:
                 await self.async_set_circuit(circuit, CIRCUIT_OFF)
-            elif choice.mode == CIRCUIT_OFF:
+            elif self.state.circuits[circuit].mode == CIRCUIT_OFF:
                 await self.async_set_circuit(circuit, CIRCUIT_AUTO)
         else:
             await self.unit.write_register(register - 40001, value)
 
-    async def _async_changed(self) -> None:
-        if self.active and self._unsub_timer is None and not self._controller_overridden():
-            await self._async_capture_phases()
-        await self._async_save()
-        await self.async_apply()
-
-    def _controller_overridden(self) -> bool:
+    def _controller_overridden(self, now: datetime) -> bool:
         """Return True if the controller may still run our last override."""
-        return (
-            self.last_write is not None
-            and dt_util.utcnow() - self.last_write < OVERRIDE_TIMEOUT + REFRESH_INTERVAL
-        )
+        return self.last_write is not None and now - self.last_write < FALLBACK_DELAY
 
-    async def _async_save(self) -> None:
-        await self._store.async_save({**self.state.as_dict(), "phases": self.phases})
+    def _phase_refresh_due(self, now: datetime) -> bool:
+        """Return True if circuits on automatic need their phases read again."""
+        if not any(self.state.circuits[n].mode == CIRCUIT_AUTO for n in self.circuits):
+            return False
+        return self._refresh_after is None or now >= self._refresh_after
 
-    async def _async_capture_phases(self) -> None:
-        """Remember what each heating circuit does right before the override.
+    async def _async_tick(self, _now: datetime) -> None:
+        if self._lock.locked():
+            # The previous cycle is still running, e.g. on a slow connection
+            return
+        try:
+            await self._async_update()
+        except Exception:
+            _LOGGER.exception("Could not refresh the override")
 
-        While the override runs, the controller ignores the time programs of
-        the circuits. Circuits left on automatic therefore keep heating, in
-        setback mode or idle, as they were when the override started.
+    async def _async_update(self, user: bool = False) -> None:
+        """Bring the controller in line with the choices.
+
+        Called every minute while anything is overridden and after every
+        change by the user.
         """
-        readings = await self._async_read_settings()
-        for n in self.circuits:
-            register = circuit_flow_setpoint_register(n)
-            await self._async_read_block(readings, register, 1)
-            self.phases[n] = classify_circuit(readings, n, readings.get(register))
-        _LOGGER.debug("Heating circuits at override start: %s", self.phases)
-
-    async def async_apply(self) -> None:
-        """Write the override now and keep refreshing it while it is active."""
+        errors: list[str] = []
         async with self._lock:
+            if self._closed:
+                return
+            now = dt_util.utcnow()
+            if user:
+                self._refresh_after = max(
+                    self._refresh_after or now, now + PHASE_REFRESH_RETRY
+                )
+            readings: dict[int, int | None] = {}
             if self.active:
-                await self._async_write()
-                if self._unsub_timer is None:
-                    self._unsub_timer = async_track_time_interval(
-                        self.hass, self._async_tick, REFRESH_INTERVAL
-                    )
-            else:
+                readings = await self._async_read_settings()
+                if not user:
+                    await self._async_end_finished_charges(readings, now)
+            if not self.active:
                 # Not writing any more is all it takes to end the override.
                 self._stop_timer()
                 self._previous.clear()
+                self.pause_until = None
+            elif self.pause_until is None or user or now >= self.pause_until:
+                self.pause_until = None
+                if not self._controller_overridden(now):
+                    # The controller runs its own regulation right now
+                    await self._async_capture_phases(readings, now)
+                elif not user and self._phase_refresh_due(now):
+                    _LOGGER.debug("Pausing the override to read the time programs")
+                    self.pause_until = self.last_write + FALLBACK_DELAY
+                if self.pause_until is None:
+                    errors = await self._async_write(readings, now)
+                self._start_timer()
+            if user or not self.active:
+                await self._async_save()
+            else:
+                # Keeps the last write for a restart without a disk write per minute
+                self._store.async_delay_save(self._data, 600)
         self._notify()
+        if user and errors:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="override_write_failed",
+                translation_placeholders={"error": "; ".join(errors)},
+            )
 
-    async def _async_tick(self, _now: datetime) -> None:
-        await self._async_end_finished_charges()
-        await self.async_apply()
+    async def _async_capture_phases(
+        self, readings: dict[int, int | None], now: datetime
+    ) -> None:
+        """Remember what each heating circuit does under its own regulation.
 
-    async def _async_end_finished_charges(self) -> None:
+        While the override runs, the controller ignores the time programs of
+        the circuits. Circuits left on automatic therefore keep heating, in
+        setback mode or idle, as they were when the phases were read.
+        """
+        complete = True
+        for n in self.circuits:
+            register = circuit_flow_setpoint_register(n)
+            await self._async_read_block(readings, register, 1)
+            if readings.get(register) is None:
+                complete = False
+                continue
+            self.phases[n] = classify_circuit(readings, n, readings[register])
+        if complete:
+            self.phases_captured = now
+            self._refresh_after = now + PHASE_REFRESH_INTERVAL
+        else:
+            self._refresh_after = now + PHASE_REFRESH_RETRY
+        _LOGGER.debug("Heating circuits under their own regulation: %s", self.phases)
+
+    async def _async_end_finished_charges(
+        self, readings: dict[int, int | None], now: datetime
+    ) -> None:
         """Return tanks to automatic once a one-time charge is done."""
-        for n, choice in self.state.boilers.items():
+        for n in self.boilers:
+            choice = self.state.boilers[n]
             if choice.mode != BOILER_CHARGE or not choice.until_reached:
                 continue
             started = self.charge_started.get(n)
-            timed_out = started is not None and dt_util.utcnow() - started > MAX_CHARGE_DURATION
-            try:
-                top = (await self.unit.read_input_registers(boiler_top_register(n) - 30001, 1))[0]
-            except (ModbusError, IndexError):
-                top = None
-            if charge_finished(choice, top) or timed_out:
+            if charge_finished(choice, readings.get(boiler_top_register(n))):
                 _LOGGER.info("Hot water tank %s: one-time charge finished", n)
-                choice.mode = BOILER_AUTO
-                choice.until_reached = False
-                self.charge_started.pop(n, None)
-                await self._async_save()
+            elif charge_blocked(readings, n):
+                _LOGGER.warning("Hot water tank %s: too warm to start charging", n)
+            elif started is not None and now - started > MAX_CHARGE_DURATION:
+                _LOGGER.warning("Hot water tank %s: one-time charge timed out", n)
+            else:
+                continue
+            choice.mode = BOILER_AUTO
+            choice.until_reached = False
+            self.charge_started.pop(n, None)
+            await self._async_save()
 
-    async def _async_write(self) -> None:
-        """Read the controller's settings and write all override registers."""
-        readings = await self._async_read_settings()
-        writes = compute_writes(
-            self.state, self.circuits, self.boilers, readings, self._previous, self.phases
-        )
+    async def _async_write(
+        self, readings: dict[int, int | None], now: datetime
+    ) -> list[str]:
+        """Write all override registers, return the errors."""
+        try:
+            writes = compute_writes(
+                self.state, self.circuits, self.boilers, readings, self._previous, self.phases
+            )
+        except MissingReadingError as exc:
+            # Nothing written: the controller keeps or returns to its own
+            # regulation until the value can be read.
+            self.last_error = str(exc)
+            _LOGGER.warning("Override not written: %s", exc)
+            return [str(exc)]
         errors = []
         for register, value in sorted(writes.items()):
             try:
@@ -305,12 +474,13 @@ class RemoteControl:
                 errors.append(f"{register}: {exc}")
                 continue
             self._previous[register] = value
+        if len(errors) < len(writes):
+            # Any write keeps the override of all registers alive
+            self.last_write = now
+        self.last_error = "; ".join(errors) or None
         if errors:
-            self.last_error = "; ".join(errors)
             _LOGGER.warning("Could not write override registers: %s", self.last_error)
-        else:
-            self.last_error = None
-            self.last_write = dt_util.utcnow()
+        return errors
 
     async def _async_read_settings(self) -> dict[int, int | None]:
         """Read what the automatic mode of every instance depends on."""
@@ -342,8 +512,34 @@ class RemoteControl:
         for i in range(count):
             readings[first + i] = result[i] if result and i < len(result) else None
 
+    def _data(self) -> dict:
+        return {
+            **self.state.as_dict(),
+            "phases": self.phases,
+            "phases_captured": _format_time(self.phases_captured),
+            "last_write": _format_time(self.last_write),
+        }
+
+    async def _async_save(self) -> None:
+        await self._store.async_save(self._data())
+
+    @callback
+    def _start_timer(self) -> None:
+        if self._unsub_timer is None and not self._closed:
+            self._unsub_timer = async_track_time_interval(
+                self.hass, self._async_tick, REFRESH_INTERVAL
+            )
+
     @callback
     def _stop_timer(self) -> None:
         if self._unsub_timer is not None:
             self._unsub_timer()
             self._unsub_timer = None
+
+
+def _format_time(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _parse_time(value: str | None) -> datetime | None:
+    return dt_util.parse_datetime(value) if value else None
