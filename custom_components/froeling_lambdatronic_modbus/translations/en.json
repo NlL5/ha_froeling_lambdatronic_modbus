@@ -1161,10 +1161,10 @@
         "name": "At Which Return Line Temperature Should the Circulation Pump Turn Off"
       },
       "hk1_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK1 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK1 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk1_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK1 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK1 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk1_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK1 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1191,10 +1191,10 @@
         "name": "HK1 Desired Room Temperature in Heating Mode"
       },
       "hk2_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK2 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK2 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk2_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK2 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK2 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk2_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK2 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1221,10 +1221,10 @@
         "name": "HK2 Desired Room Temperature in Heating Mode"
       },
       "hk3_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK3 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK3 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk3_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK3 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK3 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk3_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK3 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1251,10 +1251,10 @@
         "name": "HK3 Desired Room Temperature in Heating Mode"
       },
       "hk4_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK4 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK4 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk4_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK4 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK4 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk4_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK4 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1329,10 +1329,10 @@
         "name": "HK5 Flow Temperature External Specification"
       },
       "hk5_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK5 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK5 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk5_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK5 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK5 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk5_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK5 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1359,10 +1359,10 @@
         "name": "HK6 Flow Temperature External Specification"
       },
       "hk6_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK6 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK6 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk6_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK6 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK6 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk6_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK6 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1389,10 +1389,10 @@
         "name": "HK7 Flow Temperature External Specification"
       },
       "hk7_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK7 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK7 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk7_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK7 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK7 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk7_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK7 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1419,10 +1419,10 @@
         "name": "HK8 Flow Temperature External Specification"
       },
       "hk8_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK8 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK8 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk8_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK8 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK8 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk8_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK8 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1449,10 +1449,10 @@
         "name": "HK9 Flow Temperature External Specification"
       },
       "hk9_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK9 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK9 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk9_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK9 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK9 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk9_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK9 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1479,10 +1479,10 @@
         "name": "HK10 Flow Temperature External Specification"
       },
       "hk10_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK10 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK10 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk10_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK10 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK10 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk10_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK10 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1509,10 +1509,10 @@
         "name": "HK11 Flow Temperature External Specification"
       },
       "hk11_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK11 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK11 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk11_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK11 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK11 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk11_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK11 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1539,10 +1539,10 @@
         "name": "HK12 Flow Temperature External Specification"
       },
       "hk12_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK12 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK12 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk12_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK12 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK12 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk12_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK12 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1569,10 +1569,10 @@
         "name": "HK13 Flow Temperature External Specification"
       },
       "hk13_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK13 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK13 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk13_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK13 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK13 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk13_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK13 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1599,10 +1599,10 @@
         "name": "HK14 Flow Temperature External Specification"
       },
       "hk14_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK14 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK14 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk14_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK14 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK14 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk14_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK14 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1629,10 +1629,10 @@
         "name": "HK15 Flow Temperature External Specification"
       },
       "hk15_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK15 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK15 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk15_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK15 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK15 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk15_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK15 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1659,10 +1659,10 @@
         "name": "HK16 Flow Temperature External Specification"
       },
       "hk16_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK16 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK16 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk16_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK16 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK16 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk16_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK16 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1689,10 +1689,10 @@
         "name": "HK17 Flow Temperature External Specification"
       },
       "hk17_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK17 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK17 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk17_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK17 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK17 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk17_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK17 Heating Circuit Pump Off When Flow Target is Less Than"
@@ -1719,10 +1719,10 @@
         "name": "HK18 Flow Temperature External Specification"
       },
       "hk18_vorlauf_temperatur_10c_aussentemperatur": {
-        "name": "HK18 Flow Temperature at 10°C Outside Temperature"
+        "name": "HK18 Flow Temperature at +10 °C Outside Temperature"
       },
       "hk18_vorlauf_temperatur_minus_10c_aussentemperatur": {
-        "name": "HK18 Flow Temperature at -10°C Outside Temperature"
+        "name": "HK18 Flow Temperature at minus 10 °C Outside Temperature"
       },
       "hk18_heizkreispumpe_ausschalten_wenn_vorlauf_soll_kleiner_ist_als": {
         "name": "HK18 Heating Circuit Pump Off When Flow Target is Less Than"
