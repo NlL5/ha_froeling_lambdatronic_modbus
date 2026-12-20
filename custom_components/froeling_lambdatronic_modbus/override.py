@@ -45,6 +45,8 @@ OPERATING_MODE_OFF = {0, 11}
 OPERATING_MODE_SETBACK = {3, 4, 12}
 # Extraheizen and Partybetrieb heat regardless of the time program
 OPERATING_MODE_HEATING = {2, 5, 6}
+# Reported instead of the operating mode while the override runs
+OPERATING_MODE_REMOTE = 9
 
 # What a heating circuit on automatic did right before the override started.
 # The controller ignores the time program during an override, so this phase

@@ -14,6 +14,7 @@ from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
 from .entity_categories import entity_category
 from .entity_definitions import ENTITY_DEFINITIONS
+from .override import OPERATING_MODE_REMOTE
 from .remote_entities import (
     BoilerOverrideSelect,
     CircuitOverrideSelect,
@@ -74,6 +75,11 @@ class FroelingSelect(CoordinatorEntity[FroelingDataUpdateCoordinator], SelectEnt
     def current_option(self) -> str | None:
         """Return the currently selected option."""
         index = self.coordinator.data.get(self._entity_id)
+        register = self.entity_definition.get("register")
+        if index == OPERATING_MODE_REMOTE and register and 48047 <= register <= 48064:
+            # While the override runs the controller reports 9 instead
+            remote = self.coordinator.remote_control
+            index = remote.operating_modes.get(register - 48046, index) if remote else index
         index = self.entity_definition.get("value_aliases", {}).get(index, index)
         if isinstance(index, int) and 0 <= index < len(self.options):
             return self.options[index]
@@ -98,8 +104,9 @@ class FroelingSelect(CoordinatorEntity[FroelingDataUpdateCoordinator], SelectEnt
                 self._entity_id,
                 register,
             )
-            if 48001 <= register <= 48046:
-                # Override registers expire after two minutes without a write
+            if 48001 <= register <= 48064:
+                # Override registers expire after two minutes without a write;
+                # circuits on automatic follow a new operating mode right away
                 await self.coordinator.remote_control.async_set_raw(register, index)
             else:
                 await self.coordinator.unit.write_register(register - 40001, index)

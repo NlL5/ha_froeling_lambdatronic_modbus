@@ -26,6 +26,7 @@ from .override import (
     CIRCUIT_PARAMETER_COUNT,
     MAX_BOILERS,
     MAX_CIRCUITS,
+    OPERATING_MODE_REMOTE,
     OUTSIDE_TEMPERATURE_REGISTER,
     BoilerOverride,
     CircuitOverride,
@@ -100,6 +101,9 @@ class RemoteControl:
         # it itself, and when that was read
         self.phases: dict[int, str] = {}
         self.phases_captured: datetime | None = None
+        # Operating mode (48047+) of each circuit: while the override runs,
+        # the controller reports 9 instead
+        self.operating_modes: dict[int, int] = {}
         # While set, nothing is written so the controller returns to its own
         # regulation and the phases can be read again
         self.pause_until: datetime | None = None
@@ -167,6 +171,9 @@ class RemoteControl:
                 n: b for n, b in restored.boilers.items() if n in self.boilers
             }
             self.phases = {int(n): v for n, v in data.get("phases", {}).items()}
+            self.operating_modes = {
+                int(n): v for n, v in data.get("operating_modes", {}).items()
+            }
             self.phases_captured = _parse_time(data.get("phases_captured"))
             self.last_write = _parse_time(data.get("last_write"))
             if self.phases_captured:
@@ -343,6 +350,13 @@ class RemoteControl:
                 await self.async_set_circuit(circuit, CIRCUIT_OFF)
             elif self.state.circuits[circuit].mode == CIRCUIT_OFF:
                 await self.async_set_circuit(circuit, CIRCUIT_AUTO)
+        elif 48047 <= register <= 48064:
+            # The operating mode is a persistent setting, not part of the
+            # override. Circuits on automatic follow it right away.
+            await self.unit.write_register(register - 40001, value)
+            self.operating_modes[register - 48046] = value
+            if self.active:
+                await self._async_update(user=True)
         else:
             await self.unit.write_register(register - 40001, value)
 
@@ -546,7 +560,12 @@ class RemoteControl:
             await self._async_read_block(
                 readings, circuit_parameter_register(n), CIRCUIT_PARAMETER_COUNT
             )
-            await self._async_read_block(readings, circuit_operating_mode_register(n), 1)
+            register = circuit_operating_mode_register(n)
+            await self._async_read_block(readings, register, 1)
+            if readings[register] == OPERATING_MODE_REMOTE:
+                readings[register] = self.operating_modes.get(n)
+            elif readings[register] is not None:
+                self.operating_modes[n] = readings[register]
         return readings
 
     async def _async_read_block(
@@ -568,6 +587,7 @@ class RemoteControl:
         return {
             **self.state.as_dict(),
             "phases": self.phases,
+            "operating_modes": self.operating_modes,
             "phases_captured": _format_time(self.phases_captured),
             "last_write": _format_time(self.last_write),
         }
