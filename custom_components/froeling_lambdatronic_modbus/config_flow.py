@@ -25,6 +25,58 @@ from .entity_definitions import ENTITY_DEFINITIONS
 
 _LOGGER = logging.getLogger(__name__)
 
+BOILER_TYPES = ["pellet", "scheitholz", "kombi"]
+
+# "Automatisch Zünden" (40136) has no effect on pure pellet boilers: on a PE1
+# the value stays 0 while the boiler still ignites by itself several times a
+# day, and writing 1 changed nothing. It is presumably meant for log wood and
+# combined boilers, so it is only offered for those boiler types.
+WOOD_ONLY_ENTITIES = {"automatisch_zuenden"}
+
+# Offered, but not preselected: rarely needed and easy to misread. The
+# boiler set temperature is the water temperature in the boiler itself, not
+# in the hot water tank.
+NOT_PRESELECTED_ENTITIES = {"kessel_solltemperatur", "automatisch_zuenden"}
+
+# Input register of a temperature sensor every installed instance has. An
+# instance that is not installed reports 0, an unconnected sensor about
+# 127 °C (raw >= 254).
+DETECTION_REGISTERS = {
+    **{f"hk{n}": 31031 + 30 * (n - 1) for n in range(1, 19)},
+    **{f"boiler{n:02d}": 31631 + 30 * (n - 1) for n in range(1, 3)},
+    **{f"puffer{n:02d}": 32001 + 40 * (n - 1) for n in range(1, 5)},
+}
+
+
+async def _async_detect_categories(unit: ModbusUnit) -> list[str]:
+    """Return the default categories: detected instances plus all others."""
+    categories = []
+    for category in ENTITY_DEFINITIONS:
+        register = DETECTION_REGISTERS.get(category)
+        if register is None:
+            categories.append(category)
+            continue
+        try:
+            result = await unit.read_input_registers(register - 30001, 1)
+        except ModbusError as exc:
+            _LOGGER.debug("Could not detect %s: %s", category, exc)
+            continue
+        if result and 0 < result[0] < 254:
+            categories.append(category)
+    return categories
+
+
+def _offered_entities(config: dict[str, Any], category: str) -> dict[str, Any]:
+    """Return the entity definitions of a category offered for selection."""
+    definitions = ENTITY_DEFINITIONS[category]
+    if config.get("boiler_type") == "pellet":
+        return {
+            entity_id: definition
+            for entity_id, definition in definitions.items()
+            if entity_id not in WOOD_ONLY_ENTITIES
+        }
+    return definitions
+
 
 @asynccontextmanager
 async def _async_temporary_unit(
@@ -170,7 +222,7 @@ class FroelingModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             error = await _async_probe_device(self.hass, user_input)
             if error is None:
                 self.config.update(user_input)
-                return await self.async_step_entities()
+                return await self.async_step_categories()
             errors["base"] = error
 
         return self.async_show_form(
@@ -182,9 +234,36 @@ class FroelingModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     vol.Required("port", default=502): int,
                     vol.Required("device_id", default=2): int,
                     vol.Required("update_interval", default=60): int,
-                    vol.Required(
-                        "categories", default=list(ENTITY_DEFINITIONS.keys())
-                    ): selector.SelectSelector(
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_categories(self, user_input: dict[str, Any] | None = None):
+        """Select the boiler type and the categories, preselecting detected ones."""
+        if user_input is not None:
+            self.config.update(user_input)
+            return await self.async_step_entities()
+
+        try:
+            async with _async_temporary_unit(self.hass, self.config) as unit:
+                detected = await _async_detect_categories(unit)
+        except HomeAssistantError as exc:
+            _LOGGER.debug("Could not acquire temporary Modbus unit: %s", exc)
+            return self.async_abort(reason="cannot_connect")
+
+        return self.async_show_form(
+            step_id="categories",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("boiler_type", default="pellet"): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=BOILER_TYPES,
+                            mode=selector.SelectSelectorMode.DROPDOWN,
+                            translation_key="boiler_type",
+                        ),
+                    ),
+                    vol.Required("categories", default=detected): selector.SelectSelector(
                         selector.SelectSelectorConfig(
                             options=list(ENTITY_DEFINITIONS.keys()),
                             multiple=True,
@@ -194,7 +273,6 @@ class FroelingModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 }
             ),
-            errors=errors,
         )
 
     async def async_step_entities(self, user_input: dict[str, Any] | None = None):
@@ -222,9 +300,9 @@ class FroelingModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 for category in self.config.get("categories", []):
                     if category in ENTITY_DEFINITIONS:
                         options = []
-                        for entity_id, definition in ENTITY_DEFINITIONS[
-                            category
-                        ].items():
+                        for entity_id, definition in _offered_entities(
+                            self.config, category
+                        ).items():
                             platform = definition.get("type", "sensor")
                             if platform == "binary_sensor_from_register":
                                 platform = "binary_sensor"
@@ -250,7 +328,11 @@ class FroelingModbusConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                                 }
                             )
 
-                        default_values = [opt["value"] for opt in options]
+                        default_values = [
+                            opt["value"]
+                            for opt in options
+                            if opt["value"] not in NOT_PRESELECTED_ENTITIES
+                        ]
                         schema[vol.Required(category, default=default_values)] = (
                             selector.SelectSelector(
                                 selector.SelectSelectorConfig(
@@ -337,9 +419,9 @@ class FroelingOptionsFlowHandler(config_entries.OptionsFlow):
                         options = []
                         default_values = []
 
-                        for entity_id, definition in ENTITY_DEFINITIONS[
-                            category
-                        ].items():
+                        for entity_id, definition in _offered_entities(
+                            self.config, category
+                        ).items():
                             platform = definition.get("type", "sensor")
                             if platform == "binary_sensor_from_register":
                                 platform = "binary_sensor"
@@ -397,6 +479,17 @@ class FroelingOptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Required(
                     "update_interval", default=config.get("update_interval", 60)
                 ): int,
+                # Entries created before the boiler type existed keep offering
+                # every entity, which is what "kombi" does.
+                vol.Required(
+                    "boiler_type", default=config.get("boiler_type", "kombi")
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=BOILER_TYPES,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                        translation_key="boiler_type",
+                    ),
+                ),
                 vol.Required(
                     "categories",
                     default=config.get("categories", list(ENTITY_DEFINITIONS.keys())),
