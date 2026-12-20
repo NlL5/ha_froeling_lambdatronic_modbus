@@ -106,15 +106,27 @@ class Controller:
     async def read_holding_registers(self, address, count):
         return self._read(self.holding, address + 40001, count)
 
+    def overridden(self):
+        return any(
+            48001 <= register <= 48046 and Clock.now - time < timedelta(minutes=2)
+            for time, register, _ in self.writes
+        )
+
     def _read(self, table, first, count):
         if self.offline or first in self.failing:
             raise ModbusError("timeout")
-        return [table.get(first + i, 0) for i in range(count)]
+        values = [table.get(first + i, 0) for i in range(count)]
+        if first == 48047 and self.overridden():
+            # The controller reports 9 instead of the operating mode
+            values[0] = 9
+        return values
 
     async def write_register(self, address, value):
         if self.offline:
             raise ModbusError("timeout")
         self.writes.append((Clock.now, address + 40001, value))
+        if address + 40001 >= 48047:
+            self.holding[address + 40001] = value
 
 
 class Hass:
@@ -431,3 +443,23 @@ def test_detection_after_failed_first_poll():
     run(remote.async_setup(detect=False))
     # No answer at all: the instances of the config flow
     assert remote.circuits == [1]
+
+
+def test_operating_mode_during_the_override():
+    remote, controller, _ = make()
+    run(remote.async_setup())
+    run(remote.async_set_boiler(1, rc.BOILER_OFF))
+    advance(minutes=1)
+    run(remote._async_tick(Clock.now))
+    # The controller reports 9, the mode read before is used
+    assert remote.operating_modes == {1: 1}
+    last = {register: value for _, register, value in controller.writes}
+    assert last[48001] == 42
+    # Switching the circuit off with its operating mode applies right away
+    run(remote.async_set_raw(48047, 0))
+    last = {register: value for _, register, value in controller.writes}
+    assert (last[48001], last[48029]) == (0, 0)
+    advance(minutes=1)
+    run(remote._async_tick(Clock.now))
+    last = {register: value for _, register, value in controller.writes}
+    assert (last[48001], last[48029]) == (0, 0)
