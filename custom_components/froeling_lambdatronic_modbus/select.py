@@ -12,6 +12,7 @@ from modbus_connection import ModbusError
 
 from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
+from .entity_categories import entity_category
 from .entity_definitions import ENTITY_DEFINITIONS
 from .remote_entities import (
     BoilerOverrideSelect,
@@ -64,6 +65,9 @@ class FroelingSelect(CoordinatorEntity[FroelingDataUpdateCoordinator], SelectEnt
         self._attr_unique_id = f"{self._device_name}_{self._entity_id}"
         self._attr_has_entity_name = True
         self._attr_translation_key = self._entity_id
+        self._attr_entity_category = entity_category(
+            self._entity_id, self.entity_definition
+        )
         self._attr_options = self.entity_definition.get("options", [])
 
     @property
