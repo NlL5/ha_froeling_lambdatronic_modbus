@@ -39,8 +39,9 @@ WOOD_ONLY_ENTITIES = {"automatisch_zuenden"}
 NOT_PRESELECTED_ENTITIES = {"kessel_solltemperatur", "automatisch_zuenden"}
 
 # Input register of a temperature sensor every installed instance has. An
-# instance that is not installed reports 0, an unconnected sensor about
-# 127 °C (raw >= 254).
+# instance that is not installed reports 0. An unconnected sensor reports
+# about 127 °C (raw >= 254); the instance may still be installed, e.g. a
+# pump circuit without flow sensor, so it is preselected.
 DETECTION_REGISTERS = {
     **{f"hk{n}": 31031 + 30 * (n - 1) for n in range(1, 19)},
     **{f"boiler{n:02d}": 31631 + 30 * (n - 1) for n in range(1, 3)},
@@ -49,19 +50,30 @@ DETECTION_REGISTERS = {
 
 
 async def _async_detect_categories(unit: ModbusUnit) -> list[str]:
-    """Return the default categories: detected instances plus all others."""
+    """Return the default categories: detected instances plus all others.
+
+    If the controller stops answering, the remaining categories are
+    preselected as without detection: rather too many than missing ones.
+    """
     categories = []
+    answering = True
     for category in ENTITY_DEFINITIONS:
         register = DETECTION_REGISTERS.get(category)
-        if register is None:
+        if register is None or not answering:
             categories.append(category)
             continue
         try:
             result = await unit.read_input_registers(register - 30001, 1)
-        except ModbusError as exc:
+        except ModbusExceptionError as exc:
+            # The controller rejected the register: the instance is not there
             _LOGGER.debug("Could not detect %s: %s", category, exc)
             continue
-        if result and 0 < result[0] < 254:
+        except ModbusError as exc:
+            _LOGGER.warning("Detection stopped, no answer from the controller: %s", exc)
+            answering = False
+            categories.append(category)
+            continue
+        if not result or result[0] != 0:
             categories.append(category)
     return categories
 
@@ -447,10 +459,11 @@ class FroelingOptionsFlowHandler(config_entries.OptionsFlow):
                                 }
                             )
 
-                            if (
-                                category in current_entities
-                                and entity_id in current_entities.get(category, [])
-                            ):
+                            if category in current_entities:
+                                if entity_id in current_entities[category]:
+                                    default_values.append(entity_id)
+                            elif entity_id not in NOT_PRESELECTED_ENTITIES:
+                                # Category added now: preselect as in the setup
                                 default_values.append(entity_id)
 
                         schema[vol.Required(category, default=default_values)] = (
