@@ -12,6 +12,7 @@ from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
 from .entity_categories import entity_category
 from .entity_definitions import ENTITY_DEFINITIONS
+from .state_classes import default_state_class
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,7 +73,9 @@ class FroelingSensor(CoordinatorEntity[FroelingDataUpdateCoordinator], SensorEnt
 
     @property
     def state_class(self):
-        return self.entity_definition.get("state_class")
+        if "state_class" in self.entity_definition:
+            return self.entity_definition["state_class"]
+        return default_state_class(self._entity_id, self.entity_definition)
 
     @property
     def suggested_display_precision(self):
