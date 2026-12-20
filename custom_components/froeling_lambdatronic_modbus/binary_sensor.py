@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
 from .entity_definitions import ENTITY_DEFINITIONS
+from .remote_entities import OverrideActiveBinarySensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entitie
                             FroelingBinarySensor(coordinator, config, entity_id)
                         )
 
+    binary_sensors.append(OverrideActiveBinarySensor(entry["remote_control"], config))
     async_add_entities(binary_sensors)
 
 

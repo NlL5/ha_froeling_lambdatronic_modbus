@@ -1759,6 +1759,12 @@
       },
       "hk18_temp_am_puffer_oben_ab_der_der_ueberhitzungsschutz_aktiv_wird": {
         "name": "HK18 Temperature at Buffer Top Where Overheat Protection Activates"
+      },
+      "hk_fernsteuerung_vorlauf": {
+        "name": "HK{n} remote control flow temperature"
+      },
+      "boiler_fernsteuerung_zieltemperatur": {
+        "name": "Hot water tank {n} remote control target temperature"
       }
     },
     "binary_sensor": {
@@ -1848,6 +1854,9 @@
       },
       "hk18_pumpe_an_aus": {
         "name": "HK18 Pump ON/OFF"
+      },
+      "fernsteuerung_aktiv": {
+        "name": "Remote control active"
       }
     },
     "select": {
@@ -2181,6 +2190,22 @@
           "aus": "Off",
           "ein": "On"
         }
+      },
+      "hk_fernsteuerung": {
+        "name": "HK{n} remote control",
+        "state": {
+          "automatik": "Automatic",
+          "vorlauf_fest": "Fixed flow temperature",
+          "aus": "Off"
+        }
+      },
+      "boiler_fernsteuerung": {
+        "name": "Hot water tank {n} remote control",
+        "state": {
+          "automatik": "Automatic",
+          "laden": "Charge",
+          "nicht_laden": "Do not charge"
+        }
       }
     },
     "time": {
@@ -2189,6 +2214,23 @@
       },
       "start_der_2_pelletsbefuellung": {
         "name": "Start of 2nd Pellet Filling"
+      }
+    },
+    "button": {
+      "boiler_einmal_laden": {
+        "name": "Charge hot water tank {n} once"
+      }
+    }
+  },
+  "services": {
+    "charge_once": {
+      "name": "Charge hot water tank once",
+      "description": "Charges the hot water tank once to the target temperature, then returns to automatic. Heating circuits and other tanks keep their normal regulation.",
+      "fields": {
+        "target_temperature": {
+          "name": "Target temperature",
+          "description": "Temperature to charge to. Defaults to the remote control target temperature."
+        }
       }
     }
   }

@@ -55,6 +55,8 @@ class FroelingDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._entity_definitions = self._get_active_entity_definitions()
         self.translations = None
         self._consecutive_failures = 0
+        # Set up in __init__.py; keeps the setpoint override registers alive
+        self.remote_control = None
 
         self._modbus_component = ManualComponent(unit, max_gap=5, max_span=122)
         self._modbus_fields: dict[

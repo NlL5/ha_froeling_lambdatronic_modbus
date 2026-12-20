@@ -14,6 +14,12 @@ from modbus_connection import ModbusError
 from .const import DOMAIN
 from .coordinator import FroelingDataUpdateCoordinator
 from .entity_definitions import ENTITY_DEFINITIONS
+from .remote_entities import (
+    BoilerTargetNumber,
+    CircuitFlowNumber,
+    boiler_entities,
+    circuit_entities,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +41,9 @@ async def async_setup_entry(hass: HomeAssistant, config_entry, async_add_entitie
                     if definition.get("type") == "number":
                         numbers.append(FroelingNumber(coordinator, config, entity_id))
 
+    remote = entry["remote_control"]
+    numbers += circuit_entities(remote, config, CircuitFlowNumber)
+    numbers += boiler_entities(remote, config, BoilerTargetNumber)
     async_add_entities(numbers)
 
 
@@ -98,7 +107,13 @@ class FroelingNumber(CoordinatorEntity[FroelingDataUpdateCoordinator], NumberEnt
                 self._entity_id,
                 register,
             )
-            await self.coordinator.unit.write_register(register - 40001, scaled_value)
+            if 48001 <= register <= 48046:
+                # Override registers expire after two minutes without a write
+                await self.coordinator.remote_control.async_set_raw(
+                    register, scaled_value
+                )
+            else:
+                await self.coordinator.unit.write_register(register - 40001, scaled_value)
         except ModbusError as exc:
             raise HomeAssistantError(
                 f"Could not write value for {self._entity_id}"
