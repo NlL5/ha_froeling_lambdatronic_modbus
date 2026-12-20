@@ -160,7 +160,9 @@ def test_classify_circuit():
     assert override.classify_circuit(r, 1, 0) == "aus"
     # Idle because it is warmer than the heating limit
     assert override.classify_circuit(readings(outside=19), 1, 0) == "heizen"
-    assert override.classify_circuit(r, 1, None) == "heizen"
+    # Unknown setpoint or settings: cannot tell
+    assert override.classify_circuit(r, 1, None) is None
+    assert override.classify_circuit({OUTSIDE: 9}, 1, 40) is None
 
 
 def test_idle_circuit_stays_idle_during_override():

@@ -59,6 +59,13 @@ FALLBACK_DELAY = OVERRIDE_TIMEOUT + REFRESH_INTERVAL
 PHASE_REFRESH_INTERVAL = timedelta(hours=1)
 # No pause within this time after a change by the user or a failed reading
 PHASE_REFRESH_RETRY = timedelta(minutes=10)
+# After the fallback the controller ramps its flow setpoints to the current
+# phase, e.g. within about two minutes from the heating curve down to setback.
+# The phases are read once a setpoint changed by at most this much in a minute,
+# in °C ...
+PHASE_STABLE_TOLERANCE = 1.0
+# ... or at the latest this long after the last write.
+MAX_PAUSE = timedelta(minutes=8)
 # A one-time charge that never reaches its target ends after this time.
 MAX_CHARGE_DURATION = timedelta(hours=4)
 # Read attempts per instance when detecting the installed ones
@@ -96,6 +103,7 @@ class RemoteControl:
         # While set, nothing is written so the controller returns to its own
         # regulation and the phases can be read again
         self.pause_until: datetime | None = None
+        self._pause_samples: dict[int, float | None] | None = None
         self._refresh_after: datetime | None = None
         self._store: Store[dict] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.remote_control"
@@ -381,17 +389,24 @@ class RemoteControl:
                 # Not writing any more is all it takes to end the override.
                 self._stop_timer()
                 self._previous.clear()
-                self.pause_until = None
-            elif self.pause_until is None or user or now >= self.pause_until:
-                self.pause_until = None
+                self._end_pause()
+            elif self.pause_until is not None and not user:
+                if now >= self.pause_until and await self._async_pause_done(readings, now):
+                    errors = await self._async_write(readings, now)
+            else:
+                # A change by the user ends a pause; the phases read before
+                # are kept, as the controller may be ramping its setpoints.
+                self._end_pause()
                 if not self._controller_overridden(now):
                     # The controller runs its own regulation right now
-                    await self._async_capture_phases(readings, now)
+                    await self._async_read_flow_setpoints(readings)
+                    self._classify_phases(readings, now)
                 elif not user and self._phase_refresh_due(now):
                     _LOGGER.debug("Pausing the override to read the time programs")
                     self.pause_until = self.last_write + FALLBACK_DELAY
                 if self.pause_until is None:
                     errors = await self._async_write(readings, now)
+            if self.active:
                 self._start_timer()
             if user or not self.active:
                 await self._async_save()
@@ -406,9 +421,41 @@ class RemoteControl:
                 translation_placeholders={"error": "; ".join(errors)},
             )
 
-    async def _async_capture_phases(
+    def _end_pause(self) -> None:
+        self.pause_until = None
+        self._pause_samples = None
+
+    async def _async_pause_done(
         self, readings: dict[int, int | None], now: datetime
-    ) -> None:
+    ) -> bool:
+        """Read the phases once the controller's flow setpoints are steady."""
+        samples = await self._async_read_flow_setpoints(readings)
+        previous = self._pause_samples
+        self._pause_samples = samples
+        steady = previous is not None and all(
+            samples[n] is not None
+            and previous.get(n) is not None
+            and abs(samples[n] - previous[n]) <= PHASE_STABLE_TOLERANCE
+            for n in self.circuits
+        )
+        if not steady and now - self.last_write < MAX_PAUSE:
+            return False
+        self._classify_phases(readings, now)
+        self._end_pause()
+        return True
+
+    async def _async_read_flow_setpoints(
+        self, readings: dict[int, int | None]
+    ) -> dict[int, float | None]:
+        """Read the flow setpoint the controller uses for every circuit."""
+        samples = {}
+        for n in self.circuits:
+            register = circuit_flow_setpoint_register(n)
+            await self._async_read_block(readings, register, 1)
+            samples[n] = decode_temperature(readings[register])
+        return samples
+
+    def _classify_phases(self, readings: dict[int, int | None], now: datetime) -> None:
         """Remember what each heating circuit does under its own regulation.
 
         While the override runs, the controller ignores the time programs of
@@ -418,11 +465,12 @@ class RemoteControl:
         complete = True
         for n in self.circuits:
             register = circuit_flow_setpoint_register(n)
-            await self._async_read_block(readings, register, 1)
-            if readings.get(register) is None:
+            phase = classify_circuit(readings, n, readings.get(register))
+            if phase is None:
+                # Keep what was read before
                 complete = False
                 continue
-            self.phases[n] = classify_circuit(readings, n, readings[register])
+            self.phases[n] = phase
         if complete:
             self.phases_captured = now
             self._refresh_after = now + PHASE_REFRESH_INTERVAL
@@ -457,6 +505,10 @@ class RemoteControl:
     ) -> list[str]:
         """Write all override registers, return the errors."""
         try:
+            for n in self.circuits:
+                if self.state.circuits[n].mode == CIRCUIT_AUTO and n not in self.phases:
+                    # Without knowing what the circuit does, rather not start
+                    raise MissingReadingError(circuit_flow_setpoint_register(n))
             writes = compute_writes(
                 self.state, self.circuits, self.boilers, readings, self._previous, self.phases
             )
